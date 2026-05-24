@@ -1,0 +1,1390 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --easeOutElastic: cubic-bezier(0.2, 1.65, 0.35, 1);
+        }
+
+        @property --grid-hover-scale {
+            syntax: "<number>";
+            inherits: false;
+            initial-value: 1;
+        }
+
+        body {
+            background: #020910;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow-x: hidden;
+            overflow-y: auto;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        .stage {
+            display: flex;
+            flex-direction: column;
+            gap: 0;
+            width: min(100vw, 1600px);
+            max-width: 1600px;
+            padding: 96px 0;
+            overflow: visible;
+            line-height: 0;
+        }
+
+        /* overflow-x: clip avoids the hidden+visible bug that clips Y */
+        .row-clip {
+            position: relative;
+            width: 100%;
+            overflow-x: clip;
+            overflow-y: visible;
+            margin: 0;
+            line-height: 0;
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .row-clip.is-dragging {
+            cursor: grabbing;
+        }
+
+        .row-clip.top {
+            z-index: 2;
+        }
+
+        .row-clip.middle {
+            z-index: 6;
+        }
+
+        .row-clip.bottom {
+            z-index: 2;
+        }
+
+        .row-clip::before,
+        .row-clip::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 18vw;
+            max-width: 280px;
+            z-index: 30;
+            pointer-events: none;
+        }
+
+        .row-clip::before {
+            left: 0;
+            background: linear-gradient(90deg, #020910 8%, rgba(2, 9, 16, 0) 58%);
+        }
+
+        .row-clip::after {
+            right: 0;
+            background: linear-gradient(270deg, #020910 8%, rgba(2, 9, 16, 0) 58%);
+        }
+
+        /* room for scale + arc transforms */
+        .row-pad {
+            display: flex;
+            align-items: center;
+            overflow: visible;
+        }
+
+        .row-clip .row-pad {
+            margin: 0;
+            overflow: visible;
+        }
+
+        /* arc room without adding gap between rows */
+        .row-clip.top .row-pad {
+            padding: 70px 0 0;
+        }
+
+        .row-clip.middle .row-pad {
+            padding: 0;
+            position: relative;
+        }
+
+        .row-clip.bottom .row-pad {
+            padding: 0 0 70px;
+        }
+
+        .row-track {
+            display: flex;
+            align-items: center;
+            width: max-content;
+            overflow: visible;
+            will-change: transform;
+            transform: translate3d(0, 0, 0);
+            backface-visibility: hidden;
+        }
+
+        .card {
+            --grid-hover-scale: 1;
+            flex-shrink: 0;
+            width: 296px;
+            height: 296px;
+            border-radius: 76px;
+            clip-path: url(#mediaSquircleClip);
+            overflow: hidden;
+            transform-origin: center center;
+            will-change: transform;
+            transform: translate3d(0, 0, 0);
+            backface-visibility: hidden;
+            /* background: #0a0a0a; */
+            cursor: pointer;
+            transition: --grid-hover-scale 520ms var(--easeOutElastic);
+        }
+
+        .card img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        .card:hover {
+            --grid-hover-scale: 1.035;
+        }
+
+        .detail-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            display: grid;
+            place-items: center;
+            padding: 40px 20px;
+            background: rgba(5, 10, 16, 0.74);
+            backdrop-filter: blur(26px) saturate(0.7);
+            -webkit-backdrop-filter: blur(26px) saturate(0.7);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 260ms ease;
+        }
+
+        .detail-overlay.is-open {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+        }
+
+        .detail-panel {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: min(92vw, 440px);
+            color: #fff;
+            text-align: center;
+            transform: translateY(18px) scale(0.96);
+            transition: transform 300ms cubic-bezier(0.2, 0.85, 0.2, 1);
+        }
+
+        .detail-overlay.is-open .detail-panel {
+            transform: translateY(0) scale(1);
+        }
+
+        .detail-image-wrap {
+            --detail-tilt-x: 0deg;
+            --detail-tilt-y: 0deg;
+            width: min(72vw, 340px);
+            aspect-ratio: 1 / 1;
+            overflow: hidden;
+            border-radius: 76px;
+            clip-path: url(#mediaSquircleClip);
+            background: rgba(255, 255, 255, 0.05);
+            box-shadow: 0 34px 90px rgba(0, 0, 0, 0.4);
+            transform: perspective(720px) rotateX(var(--detail-tilt-x)) rotateY(var(--detail-tilt-y));
+            transform-style: preserve-3d;
+            transition: transform 420ms var(--easeOutElastic);
+            will-change: transform;
+        }
+
+        .detail-image {
+            width: 100%;
+            height: 100%;
+            display: block;
+            object-fit: cover;
+        }
+
+        .detail-labels {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            margin-top: 18px;
+        }
+
+        .detail-label {
+            color: rgba(255, 255, 255, 0.9);
+            font-size: 13px;
+            font-weight: 700;
+            line-height: 1;
+            letter-spacing: -0.02em;
+        }
+
+        .detail-avatar {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            object-fit: cover;
+            display: block;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+        }
+
+        .detail-time {
+            color: rgba(255, 255, 255, 0.42);
+            font-weight: 600;
+        }
+
+        .reaction-list {
+            display: grid;
+            grid-template-columns: repeat(6, 22px);
+            justify-content: center;
+            gap: 12px;
+            margin-top: 22px;
+            opacity: 0;
+            transform: translateY(30px);
+            transform-origin: center bottom;
+        }
+
+        .detail-overlay.is-open .reaction-list {
+            animation: reaction-section-rise 680ms var(--easeOutElastic) 80ms both;
+        }
+
+        .reaction-button {
+            width: 50px;
+            height: 50px;
+            border: 0;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+            cursor: pointer;
+            font-size: 27px;
+            line-height: 1;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+            transform: translateY(0) scale(1);
+            transition: transform 520ms var(--easeOutElastic), background 160ms ease-out;
+        }
+
+        .reaction-button .svg-icon,
+        .detail-close .svg-icon {
+            width: 24px;
+            height: 24px;
+            display: block;
+            margin: auto;
+            transform: scale(1);
+            transform-origin: center;
+            transition: transform 520ms var(--easeOutElastic);
+        }
+
+        .reaction-button:nth-child(1) {
+            grid-column: 1 / 3;
+        }
+
+        .reaction-button:nth-child(2) {
+            grid-column: 3 / 5;
+        }
+
+        .reaction-button:nth-child(3) {
+            grid-column: 5 / 7;
+        }
+
+        .reaction-button:nth-child(4) {
+            grid-column: 2 / 4;
+        }
+
+        .reaction-button:nth-child(5) {
+            grid-column: 4 / 6;
+        }
+
+        .reaction-button:hover,
+        .reaction-button:focus-visible {
+            background: rgba(255, 255, 255, 0.14);
+            transform: translateY(-2px) scale(1.1);
+            outline: none;
+        }
+
+        .reaction-button:hover .svg-icon,
+        .reaction-button:focus-visible .svg-icon {
+            transform: scale(1.12);
+        }
+
+        .detail-close {
+            position: fixed;
+            top: 26px;
+            right: 28px;
+            z-index: 3;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 0;
+            background: rgba(255, 255, 255, 0.08);
+            color: rgba(255, 255, 255, 0.8);
+            cursor: pointer;
+            transition: transform 160ms ease, color 160ms ease;
+        }
+
+        .detail-close:hover,
+        .detail-close:focus-visible {
+            color: #fff;
+            transform: scale(1.08);
+            outline: none;
+        }
+
+        @media (max-width: 640px) {
+            .detail-image-wrap {
+                width: min(80vw, 360px);
+            }
+
+            .detail-labels {
+                margin-top: 16px;
+            }
+
+            .reaction-list {
+                gap: 10px;
+                margin-top: 20px;
+            }
+
+            .reaction-button {
+                width: 48px;
+                height: 48px;
+            }
+        }
+
+        .reaction-particle {
+            position: fixed;
+            z-index: 1001;
+            left: var(--x);
+            top: var(--y);
+            color: #fff;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            animation: reaction-float var(--duration) ease-out forwards;
+        }
+
+        .reaction-particle .svg-icon {
+            width: var(--size);
+            height: var(--size);
+            display: block;
+            filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.28));
+        }
+
+        body.reaction-glow::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            z-index: 999;
+            pointer-events: none;
+            background: radial-gradient(circle, rgba(255, 80, 0, 0.26), transparent 60%);
+            animation: page-glow 900ms ease-out forwards;
+        }
+
+        body.reaction-shake {
+            animation: page-shake 460ms ease both;
+        }
+
+        @keyframes reaction-float {
+            0% {
+                opacity: 0;
+                transform: translate(-50%, -50%) scale(0.45) rotate(0deg);
+            }
+
+            12% {
+                opacity: 1;
+            }
+
+            100% {
+                opacity: 0;
+                transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.4) rotate(var(--rot));
+            }
+        }
+
+        @keyframes reaction-section-rise {
+            0% {
+                opacity: 0;
+                transform: translateY(34px);
+            }
+
+            100% {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes page-glow {
+            0% {
+                opacity: 0;
+            }
+
+            30% {
+                opacity: 1;
+            }
+
+            100% {
+                opacity: 0;
+            }
+        }
+
+        @keyframes page-shake {
+
+            0%,
+            100% {
+                transform: translate3d(0, 0, 0);
+            }
+
+            20% {
+                transform: translate3d(-8px, 4px, 0);
+            }
+
+            40% {
+                transform: translate3d(7px, -4px, 0);
+            }
+
+            60% {
+                transform: translate3d(-5px, 3px, 0);
+            }
+
+            80% {
+                transform: translate3d(4px, -2px, 0);
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;left:-9999px;top:-9999px;">
+        <defs>
+            <clipPath id="mediaSquircleClip" clipPathUnits="objectBoundingBox">
+                <path
+                    d="M0.5,0 C0.62,0 0.78,0 0.88,0.12 C1,0.22 1,0.38 1,0.5 C1,0.62 1,0.78 0.88,0.88 C0.78,1 0.62,1 0.5,1 C0.38,1 0.22,1 0.12,0.88 C0,0.78 0,0.62 0,0.5 C0,0.38 0,0.22 0.12,0.12 C0.22,0 0.38,0 0.5,0 Z" />
+            </clipPath>
+        </defs>
+    </svg>
+
+    <div class="stage" id="stage"></div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            var stage = document.getElementById('stage');
+
+            var sliderData = {
+                settings: {
+                    gap: 14,
+                    cardSize: 420,
+                    imageGridRadius: 76,
+                    cardBackground: '',
+                    imageLoading: 'lazy',
+                    imagesPerRow: 30,
+                    repeatCount: 4,
+                    rowGap: 0,
+                    rowOverlap: 156,
+                    sideOverlap: 0.2,
+                    ringPullStart: 0.7,
+                    ringPullStrength: 5.0,
+                    sideShrinkStart: 0.45,
+                    sideShrinkStrength: 0.42,
+                    sideRowGapPull: 0.24,
+                    sideRowGapEdgePull: 0.16,
+                    fadeStart: 0.88,
+                    fadeRange: 0.1,
+                    drag: {
+                        momentumFriction: 0.90,
+                        velocitySmoothing: 0.22,
+                        minMomentumVelocity: 8,
+                        maxMomentumVelocity: 1600,
+                        clickMaxDistance: 8,
+                        springStrength: 18,
+                        springDamping: 0.86,
+                        dragFollowStrength: 32,
+                        settleEpsilon: 0.08
+                    },
+                    overlay: {
+                        labels: ['wildpetal.co', '2h'],
+                        closeLabel: 'Close image detail',
+                        reactions: [
+                            { icon: 'laugh', name: 'laugh', particleIcon: 'laugh', color: '#ffd166', count: 18 },
+                            { icon: 'heart', name: 'love', particleIcon: 'heart', color: '#ff4d6d', count: 24 },
+                            { icon: 'starEyes', name: 'adore', particleIcon: 'sparkle', color: '#ffbe0b', count: 28 },
+                            { icon: 'flame', name: 'fire', particleIcon: 'flame', color: '#ff6b35', count: 22 },
+                            { icon: 'party', name: 'party', particleIcon: 'party', color: '#9b5de5', count: 34 }
+                        ]
+                    }
+                },
+                images: [
+                    { key: 'forest-ridge', src: './images/01.avif', alt: 'Forest ridge above a valley' },
+                    { key: 'mountain-road', src: './images/02.avif', alt: 'Mountain road portrait' },
+                    { key: 'forest-ridge', src: './images/03.avif', alt: 'Forest ridge above a valley' },
+                    { key: 'mountain-road', src: './images/04.avif', alt: 'Mountain road portrait' },
+                    { key: 'forest-ridge', src: './images/05.avif', alt: 'Forest ridge above a valley' },
+                    { key: 'mountain-road', src: './images/06.avif', alt: 'Mountain road portrait' },
+                ],
+                rows: [
+                    {
+                        type: 'top',
+                        className: 'top',
+                        initialOffset: 0,
+                        durationSec: 400,
+                        direction: -1,
+                        sizeScale: 0.84,
+                        maxWidthScale: 0.78,
+                        scaleMin: 0.30,
+                        scaleMax: 0.80,
+                        arc: 100,
+                        zBase: 120
+                    },
+                    {
+                        type: 'middle',
+                        className: 'middle',
+                        initialOffset: -0.5,
+                        durationSec: 400,
+                        direction: 1,
+                        sizeScale: 0.84,
+                        scaleMin: 0.30,
+                        scaleMax: 0.82,
+                        maxWidthScale: 1.06,
+                        arc: 0,
+                        zBase: 360,
+                        fadeStart: 0.95,
+                        fadeRange: 0.08
+                    },
+                    {
+                        type: 'bottom',
+                        className: 'bottom',
+                        initialOffset: 0,
+                        durationSec: 400,
+                        direction: -1,
+                        sizeScale: 0.84,
+                        maxWidthScale: 0.78,
+                        scaleMin: 0.30,
+                        scaleMax: 0.80,
+                        arc: 100,
+                        zBase: 120
+                    }
+                ]
+            };
+
+            function normalizeRows(rows) {
+                var defaults = [
+                    {
+                        type: 'top',
+                        className: 'top',
+                        initialOffset: 0,
+                        durationSec: 400,
+                        direction: -1,
+                        sizeScale: 0.84,
+                        maxWidthScale: 0.78,
+                        scaleMin: 0.30,
+                        scaleMax: 0.80,
+                        arc: 100,
+                        zBase: 120
+                    },
+                    {
+                        type: 'middle',
+                        className: 'middle',
+                        initialOffset: -0.5,
+                        durationSec: 400,
+                        direction: 1,
+                        sizeScale: 0.84,
+                        scaleMin: 0.30,
+                        scaleMax: 0.82,
+                        maxWidthScale: 1.06,
+                        arc: 0,
+                        zBase: 360,
+                        fadeStart: 0.95,
+                        fadeRange: 0.08
+                    },
+                    {
+                        type: 'bottom',
+                        className: 'bottom',
+                        initialOffset: 0,
+                        durationSec: 400,
+                        direction: -1,
+                        sizeScale: 0.84,
+                        maxWidthScale: 0.78,
+                        scaleMin: 0.30,
+                        scaleMax: 0.80,
+                        arc: 100,
+                        zBase: 120
+                    }
+                ];
+
+                return defaults.map(function (fallback, index) {
+                    var source = rows[index] || {};
+                    var row = {};
+                    var key;
+
+                    for (key in fallback) {
+                        row[key] = fallback[key];
+                    }
+
+                    for (key in source) {
+                        row[key] = source[key];
+                    }
+
+                    row.type = fallback.type;
+                    row.className = fallback.className;
+                    return row;
+                });
+            }
+
+            sliderData.rows = normalizeRows(sliderData.rows);
+
+            var stageMetrics = {
+                centerX: 0,
+                half: 1
+            };
+
+            function bell(dist) {
+                return Math.pow(Math.cos(Math.min(1, dist) * Math.PI * 0.5), 1.35);
+            }
+
+            function sideProgress(dist) {
+                var start = sliderData.settings.sideShrinkStart;
+
+                if (dist <= start) return 0;
+                return clamp((dist - start) / (1 - start), 0, 1);
+            }
+
+            function sideShrink(dist) {
+                var strength = sliderData.settings.sideShrinkStrength;
+                var progress = sideProgress(dist);
+
+                return 1 - progress * progress * strength;
+            }
+
+            function sideRowGapOffset(rowType, dist, base) {
+                var progress = sideProgress(dist);
+                var edgeProgress = clamp((progress - 0.72) / 0.28, 0, 1);
+                var pull = base * (
+                    progress * progress * sliderData.settings.sideRowGapPull +
+                    edgeProgress * edgeProgress * sliderData.settings.sideRowGapEdgePull
+                );
+
+                if (rowType === 'top') return pull;
+                if (rowType === 'bottom') return -pull;
+                return 0;
+            }
+
+            function shuffleImages(images) {
+                var shuffled = images.slice();
+                var i, j, temp;
+
+                for (i = shuffled.length - 1; i > 0; i--) {
+                    j = Math.floor(Math.random() * (i + 1));
+                    temp = shuffled[i];
+                    shuffled[i] = shuffled[j];
+                    shuffled[j] = temp;
+                }
+
+                return shuffled;
+            }
+
+            function getRowImages() {
+                var targetCount = sliderData.settings.imagesPerRow;
+                var unique = sliderData.images;
+                var selected = [];
+                var pool = [];
+                var lookback = unique.length - 1;
+                var attempts, candidate, k, clash;
+
+                while (selected.length < targetCount) {
+                    if (pool.length === 0) pool = shuffleImages(unique);
+                    attempts = 0;
+                    while (attempts < pool.length) {
+                        candidate = pool[attempts];
+                        clash = false;
+                        for (k = Math.max(0, selected.length - lookback); k < selected.length; k++) {
+                            if (selected[k].src === candidate.src) { clash = true; break; }
+                        }
+                        if (!clash) break;
+                        attempts++;
+                    }
+                    if (attempts === pool.length) attempts = 0;
+                    selected.push(pool[attempts]);
+                    pool.splice(attempts, 1);
+                }
+
+                return selected;
+            }
+
+            function getRowSizeScale(rowConfig) {
+                return rowConfig.sizeScale || 1;
+            }
+
+            function getRowCardSize(rowConfig) {
+                return Math.round(sliderData.settings.cardSize * getRowSizeScale(rowConfig));
+            }
+
+            function getRowGap(rowConfig) {
+                return Math.round(sliderData.settings.gap * getRowSizeScale(rowConfig));
+            }
+
+            function getRowRadius(rowConfig) {
+                return Math.round(sliderData.settings.imageGridRadius * getRowSizeScale(rowConfig));
+            }
+
+            function getRowMaxWidthScale(rowConfig) {
+                return rowConfig.maxWidthScale || 1;
+            }
+
+            function buildRow(track, rowConfig) {
+                var rowImages = getRowImages();
+                var frag = document.createDocumentFragment();
+                var cards = [];
+                var cardSize = getRowCardSize(rowConfig);
+                var radius = getRowRadius(rowConfig);
+                var i, image, card, img;
+
+                for (i = 0; i < rowImages.length * sliderData.settings.repeatCount; i++) {
+                    image = rowImages[i % rowImages.length];
+                    card = document.createElement('div');
+                    card.className = 'card';
+                    card.style.width = cardSize + 'px';
+                    card.style.height = cardSize + 'px';
+                    card.style.borderRadius = radius + 'px';
+                    card.style.clipPath = 'url(#mediaSquircleClip)';
+                    card.style.background = sliderData.settings.cardBackground;
+                    card.__imageData = image;
+                    img = document.createElement('img');
+                    img.src = image.src;
+                    img.alt = image.alt;
+                    img.loading = sliderData.settings.imageLoading;
+                    card.appendChild(img);
+                    frag.appendChild(card);
+                    cards.push(card);
+                }
+
+                track.appendChild(frag);
+                return cards;
+            }
+
+            function updateStageMetrics() {
+                var rect = stage.getBoundingClientRect();
+                stageMetrics.centerX = rect.left + rect.width * 0.5;
+                stageMetrics.half = rect.width * 0.48;
+            }
+
+            /* Map continuous scroll to (-loopWidth, 0] for display — no state mutation */
+            function wrapToLoop(x, loopWidth) {
+                if (loopWidth <= 0) return x;
+                var wrapped = x % loopWidth;
+                if (wrapped > 0) wrapped -= loopWidth;
+                return wrapped;
+            }
+
+            function getDisplayScroll(row) {
+                return wrapToLoop(row.renderedScrollX, row.loopWidth);
+            }
+
+            /* Shift both scroll values together to prevent float drift — zero visual change */
+            function normalizeScrollState(row) {
+                var w = row.loopWidth;
+                var offset;
+
+                if (w <= 0) return;
+                if (Math.abs(row.scrollX) < w * 2 && Math.abs(row.renderedScrollX) < w * 2) return;
+
+                offset = w * Math.trunc(row.scrollX / w);
+                if (offset === 0) return;
+
+                row.scrollX -= offset;
+                row.renderedScrollX -= offset;
+                if (row.dragging) row.dragStartScroll -= offset;
+            }
+
+            function measureRowTrackOrigin(row) {
+                row.baseTrackLeft = row.track.getBoundingClientRect().left - getDisplayScroll(row);
+            }
+
+            function getCardCenterX(index, trackLeft, base, gap, spreads) {
+                var left = trackLeft + spreads[0] + index * (base + gap);
+                var k;
+
+                if (index > 0) {
+                    for (k = 1; k <= index; k++) {
+                        left += spreads[k - 1] + spreads[k];
+                    }
+                }
+
+                return left + base * 0.5;
+            }
+
+            function layoutRow(rowConfig, row) {
+                var cards = row.cards;
+                var base = row.cardSize;
+                var gap = row.gap;
+                var stepSize = row.stepSize;
+                var scrollX = getDisplayScroll(row);
+                var trackLeft = row.baseTrackLeft + scrollX;
+                var centerX = stageMetrics.centerX;
+                var half = stageMetrics.half;
+                var count = cards.length;
+                var spreads = row.__spreads || (row.__spreads = new Float64Array(count));
+                var scales = row.__scales || (row.__scales = new Float64Array(count));
+                var tys = row.__tys || (row.__tys = new Float64Array(count));
+                var arc = rowConfig.arc * row.sizeScale;
+                var pass, i, card, cx, dist, t, scale, ty, spread, offsetX, gridCx, zIndex;
+
+                /* Pass 1: estimate compression from uniform grid (matches original first-pass positions) */
+                for (i = 0; i < count; i++) {
+                    cx = trackLeft + i * stepSize + base * 0.5;
+                    dist = Math.min(1, Math.abs(cx - centerX) / half);
+                    t = bell(dist);
+                    scale = (rowConfig.scaleMin + t * (rowConfig.scaleMax - rowConfig.scaleMin)) * sideShrink(dist);
+                    scales[i] = scale;
+                    spreads[i] = (base * (1 - scales[i])) * -0.5;
+                }
+
+                /* Pass 2–3: refine arc/scale using margin-compressed card centers (original overlap model) */
+                for (pass = 0; pass < 2; pass++) {
+                    for (i = 0; i < count; i++) {
+                        cx = getCardCenterX(i, trackLeft, base, gap, spreads);
+                        dist = Math.min(1, Math.abs(cx - centerX) / half);
+                        t = bell(dist);
+                        scale = (rowConfig.scaleMin + t * (rowConfig.scaleMax - rowConfig.scaleMin)) * sideShrink(dist);
+                        spreads[i] = (base * (1 - scale)) * -0.5;
+
+                        if (rowConfig.type === 'top') {
+                            tys[i] = arc * (dist * dist - t);
+                        } else if (rowConfig.type === 'bottom') {
+                            tys[i] = arc * (t - dist * dist);
+                        } else {
+                            tys[i] = 0;
+                        }
+
+                        scales[i] = scale;
+                    }
+                }
+
+                /* Apply: margin-equivalent compression via transform offset (same visual, no flex reflow) */
+                var overlapFactor = sliderData.settings.sideOverlap;
+                var ringPullStart = sliderData.settings.ringPullStart;
+                var ringPullStrength = sliderData.settings.ringPullStrength;
+                var fadeStart = rowConfig.fadeStart !== undefined ? rowConfig.fadeStart : sliderData.settings.fadeStart;
+                var fadeRange = rowConfig.fadeRange !== undefined ? rowConfig.fadeRange : sliderData.settings.fadeRange;
+                var dirToCenter, pullAmount, distFromCenter, rawDist, ringExcess, opacity;
+                for (i = 0; i < count; i++) {
+                    card = cards[i];
+                    gridCx = trackLeft + i * stepSize + base * 0.5;
+                    cx = getCardCenterX(i, trackLeft, base, gap, spreads);
+                    offsetX = cx - gridCx;
+                    ty = tys[i];
+                    scale = scales[i];
+                    rawDist = Math.abs(cx - centerX) / half;
+                    distFromCenter = Math.min(1, rawDist);
+                    ty += sideRowGapOffset(rowConfig.type, distFromCenter, base);
+                    dirToCenter = centerX > cx ? 1 : -1;
+                    pullAmount = distFromCenter * distFromCenter * distFromCenter * base * overlapFactor;
+                    if (rawDist > ringPullStart) {
+                        ringExcess = rawDist - ringPullStart;
+                        pullAmount += ringExcess * ringExcess * base * ringPullStrength;
+                    }
+                    offsetX += dirToCenter * pullAmount;
+                    opacity = rawDist > fadeStart ? Math.max(0, 1 - (rawDist - fadeStart) / fadeRange) : 1;
+                    if (card.__opacity !== opacity) {
+                        card.__opacity = opacity;
+                        card.style.opacity = opacity;
+                    }
+
+                    if (card.__offsetX !== offsetX || card.__ty !== ty || card.__scale !== scale) {
+                        card.__offsetX = offsetX;
+                        card.__ty = ty;
+                        card.__scale = scale;
+                    card.style.transform =
+                            'translate3d(' + offsetX + 'px,' + ty + 'px,0) scale(' + scale + ') scale(var(--grid-hover-scale))';
+                    }
+
+                    zIndex = rowConfig.zBase + Math.round(bell(Math.min(1, Math.abs(cx - centerX) / half)) * 80);
+                    if (card.__zIndex !== zIndex) {
+                        card.__zIndex = zIndex;
+                        card.style.zIndex = String(zIndex);
+                    }
+                }
+            }
+
+            function clamp(value, min, max) {
+                return Math.min(max, Math.max(min, value));
+            }
+
+            function createSvgIcon(name) {
+                var icons = {
+                    close: '<path d="M6 6l12 12M18 6L6 18" />',
+                    heart: '<path d="M12 21s-7.5-4.6-9.4-9.2C1 7.8 3.4 4.5 7 4.5c2 0 3.4 1 5 2.8 1.6-1.8 3-2.8 5-2.8 3.6 0 6 3.3 4.4 7.3C19.5 16.4 12 21 12 21z" />',
+                    flame: '<path d="M13.1 2.6c.8 3.7-2 5.4-3.8 7.8-1.4 1.8-1.6 4 .1 5.7-.1-2 .9-3.7 2.5-4.8 3.1 2 4.7 4.3 3.7 7.2-.6 1.7-2.2 3-3.8 3-4.5 0-7.4-3-7.4-7.3 0-3.8 2.7-6.4 5.1-8.8 1.1-1.1 2-2.1 2.3-3.2.1-.4.7-.3 1.3.4z" />',
+                    sparkle: '<path d="M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9L12 2z" /><path d="M19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9L19 15z" />',
+                    party: '<path d="M4 20l4.2-14 9.8 9.8L4 20z" /><path d="M9 7l8 8M12 4c2 0 3-1 3-3M17 7c2.2 0 3.5 1.2 4 3M17 3l2-2M21 14l2-1" />',
+                    laugh: '<circle cx="12" cy="12" r="9" /><path d="M8 10h.1M16 10h.1M7.8 14.2c1.1 2 2.5 3 4.2 3s3.1-1 4.2-3H7.8z" /><path d="M6.3 8.1l3 1.1M17.7 8.1l-3 1.1" />',
+                    starEyes: '<circle cx="12" cy="12" r="9" /><path d="M8 6.8l.7 1.5 1.6.2-1.2 1.1.3 1.6L8 10.4l-1.4.8.3-1.6-1.2-1.1 1.6-.2L8 6.8zM16 6.8l.7 1.5 1.6.2-1.2 1.1.3 1.6-1.4-.8-1.4.8.3-1.6-1.2-1.1 1.6-.2L16 6.8zM8 15c1 1.4 2.3 2.1 4 2.1s3-.7 4-2.1" />'
+                };
+                var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+
+                svg.setAttribute('class', 'svg-icon');
+                svg.setAttribute('viewBox', '0 0 24 24');
+                svg.setAttribute('fill', 'none');
+                svg.setAttribute('stroke', 'currentColor');
+                svg.setAttribute('stroke-width', '2');
+                svg.setAttribute('stroke-linecap', 'round');
+                svg.setAttribute('stroke-linejoin', 'round');
+                svg.setAttribute('aria-hidden', 'true');
+                svg.innerHTML = icons[name] || icons.sparkle;
+
+                if (name === 'heart' || name === 'flame') {
+                    svg.setAttribute('fill', 'currentColor');
+                    svg.setAttribute('stroke-width', '1.5');
+                }
+
+                return svg;
+            }
+
+            function getRowMarginBottom() {
+                var gap = clamp(sliderData.settings.rowGap, 0, 100);
+                return -(sliderData.settings.rowOverlap - gap);
+            }
+
+            function renderRow(rowConfig, rowIndex) {
+                var clip = document.createElement('div');
+                var pad = document.createElement('div');
+                var track = document.createElement('div');
+                var rowSizeScale = getRowSizeScale(rowConfig);
+                var rowMaxWidthScale = getRowMaxWidthScale(rowConfig);
+                var rowCardSize = getRowCardSize(rowConfig);
+                var rowGap = getRowGap(rowConfig);
+                var rowPad = Math.round(70 * rowSizeScale);
+
+                clip.className = 'row-clip ' + rowConfig.className;
+                clip.dataset.row = rowConfig.type;
+                clip.style.width = (rowMaxWidthScale * 100) + '%';
+                clip.style.marginLeft = ((1 - rowMaxWidthScale) * 50) + '%';
+                clip.style.marginBottom = rowIndex < sliderData.rows.length - 1
+                    ? getRowMarginBottom() + 'px'
+                    : '0px';
+                pad.className = 'row-pad';
+                if (rowConfig.type === 'top') {
+                    pad.style.padding = rowPad + 'px 0 0';
+                } else if (rowConfig.type === 'bottom') {
+                    pad.style.padding = '0 0 ' + rowPad + 'px';
+                }
+                track.className = 'row-track';
+                track.style.gap = rowGap + 'px';
+
+                pad.appendChild(track);
+                clip.appendChild(pad);
+                stage.appendChild(clip);
+
+                return {
+                    config: rowConfig,
+                    type: rowConfig.type,
+                    clip: clip,
+                    track: track,
+                    cards: buildRow(track, rowConfig),
+                    sizeScale: rowSizeScale,
+                    cardSize: rowCardSize,
+                    gap: rowGap,
+                    stepSize: rowCardSize + rowGap,
+                    loopWidth: 0,
+                    baseTrackLeft: 0,
+                    scrollX: -1000,
+                    renderedScrollX: -1000,
+                    springVelocity: 0,
+                    autoVelocity: 0,
+                    momentumVelocity: 0,
+                    dragging: false,
+                    dragStartX: 0,
+                    dragStartScroll: 0,
+                    dragStartCard: null,
+                    lastDragX: 0,
+                    lastDragTime: 0,
+                    viewportWidth: stage.clientWidth || window.innerWidth || 1
+                };
+            }
+
+            function renderSlider() {
+                stage.textContent = '';
+                return sliderData.rows.map(renderRow);
+            }
+
+            var rows = renderSlider();
+
+            var detailOverlay = createDetailOverlay();
+            var activeImage = null;
+
+            function createDetailOverlay() {
+                var overlayConfig = sliderData.settings.overlay;
+                var overlay = document.createElement('div');
+                var panel = document.createElement('div');
+                var imageWrap = document.createElement('div');
+                var image = document.createElement('img');
+                var labels = document.createElement('div');
+                var avatar = document.createElement('img');
+                var author = document.createElement('span');
+                var time = document.createElement('span');
+                var reactions = document.createElement('div');
+                var close = document.createElement('button');
+
+                overlay.className = 'detail-overlay';
+                overlay.setAttribute('aria-hidden', 'true');
+                panel.className = 'detail-panel';
+                imageWrap.className = 'detail-image-wrap';
+                imageWrap.style.borderRadius = sliderData.settings.imageGridRadius + 'px';
+                imageWrap.style.clipPath = 'url(#mediaSquircleClip)';
+                image.className = 'detail-image';
+                labels.className = 'detail-labels';
+                avatar.className = 'detail-avatar';
+                author.className = 'detail-label';
+                time.className = 'detail-time';
+                author.textContent = overlayConfig.labels[0] || '';
+                time.textContent = overlayConfig.labels[1] || '';
+                reactions.className = 'reaction-list';
+                close.className = 'detail-close';
+                close.type = 'button';
+                close.setAttribute('aria-label', overlayConfig.closeLabel);
+                close.appendChild(createSvgIcon('close'));
+
+                overlayConfig.reactions.forEach(function (reaction) {
+                    var button = document.createElement('button');
+                    button.className = 'reaction-button';
+                    button.type = 'button';
+                    button.style.color = reaction.color;
+                    button.appendChild(createSvgIcon(reaction.icon));
+                    button.setAttribute('aria-label', reaction.name + ' reaction');
+                    button.addEventListener('click', function () {
+                        playReaction(reaction);
+                    });
+                    reactions.appendChild(button);
+                });
+
+                imageWrap.appendChild(image);
+                labels.appendChild(avatar);
+                labels.appendChild(author);
+                labels.appendChild(time);
+                panel.appendChild(imageWrap);
+                panel.appendChild(labels);
+                panel.appendChild(reactions);
+                overlay.appendChild(panel);
+                overlay.appendChild(close);
+                document.body.appendChild(overlay);
+
+                overlay._image = image;
+                overlay._imageWrap = imageWrap;
+                overlay._labels = labels;
+                overlay._avatar = avatar;
+                overlay._author = author;
+                overlay._time = time;
+                bindDetailImageTilt(overlay, imageWrap);
+                close.addEventListener('click', closeDetailOverlay);
+                overlay.addEventListener('click', function (e) {
+                    if (e.target === overlay) closeDetailOverlay();
+                });
+
+                return overlay;
+            }
+
+            function openDetailOverlay(image) {
+                if (!image) return;
+                activeImage = image;
+                detailOverlay._image.src = image.src;
+                detailOverlay._image.alt = image.alt;
+                detailOverlay._avatar.src = image.src;
+                detailOverlay._avatar.alt = '';
+                detailOverlay._author.textContent = sliderData.settings.overlay.labels[0] || '';
+                detailOverlay._time.textContent = sliderData.settings.overlay.labels[1] || '';
+                resetDetailImageTilt(detailOverlay._imageWrap);
+
+                detailOverlay.classList.add('is-open');
+                detailOverlay.setAttribute('aria-hidden', 'false');
+            }
+
+            function closeDetailOverlay() {
+                activeImage = null;
+                resetDetailImageTilt(detailOverlay._imageWrap);
+                detailOverlay.classList.remove('is-open');
+                detailOverlay.setAttribute('aria-hidden', 'true');
+            }
+
+            function bindDetailImageTilt(overlay, imageWrap) {
+                var maxTilt = 14;
+                var trackingPadding = 400;
+
+                overlay.addEventListener('pointermove', function (e) {
+                    var rect = imageWrap.getBoundingClientRect();
+                    var centerX = rect.left + rect.width * 0.5;
+                    var centerY = rect.top + rect.height * 0.5;
+                    var influenceX = rect.width * 0.5 + trackingPadding;
+                    var influenceY = rect.height * 0.5 + trackingPadding;
+                    var dx = e.clientX - centerX;
+                    var dy = e.clientY - centerY;
+                    var x, y;
+
+                    if (Math.abs(dx) > influenceX || Math.abs(dy) > influenceY) {
+                        resetDetailImageTilt(imageWrap);
+                        return;
+                    }
+
+                    x = clamp(dx / influenceX, -1, 1);
+                    y = clamp(dy / influenceY, -1, 1);
+
+                    imageWrap.style.setProperty('--detail-tilt-x', (-y * maxTilt).toFixed(2) + 'deg');
+                    imageWrap.style.setProperty('--detail-tilt-y', (x * maxTilt).toFixed(2) + 'deg');
+                });
+
+                overlay.addEventListener('pointerleave', function () {
+                    resetDetailImageTilt(imageWrap);
+                });
+            }
+
+            function resetDetailImageTilt(imageWrap) {
+                if (!imageWrap) return;
+                imageWrap.style.setProperty('--detail-tilt-x', '0deg');
+                imageWrap.style.setProperty('--detail-tilt-y', '0deg');
+            }
+
+            function playReaction(reaction) {
+                var i, particle;
+
+                document.body.classList.remove('reaction-glow', 'reaction-shake');
+                if (reaction.name === 'fire') {
+                    document.body.classList.add('reaction-glow');
+                    window.setTimeout(function () { document.body.classList.remove('reaction-glow'); }, 900);
+                }
+
+                for (i = 0; i < reaction.count; i++) {
+                    particle = document.createElement('span');
+                    particle.className = 'reaction-particle';
+                    particle.style.color = reaction.color;
+                    particle.appendChild(createSvgIcon(reaction.particleIcon));
+                    particle.style.setProperty('--x', (8 + Math.random() * 84) + 'vw');
+                    particle.style.setProperty('--y', (36 + Math.random() * 38) + 'vh');
+                    particle.style.setProperty('--dx', (-220 + Math.random() * 440) + 'px');
+                    particle.style.setProperty('--dy', (-360 - Math.random() * 280) + 'px');
+                    particle.style.setProperty('--rot', (-60 + Math.random() * 120) + 'deg');
+                    particle.style.setProperty('--size', (22 + Math.random() * 28) + 'px');
+                    particle.style.setProperty('--duration', (900 + Math.random() * 700) + 'ms');
+                    document.body.appendChild(particle);
+                    particle.addEventListener('animationend', function () {
+                        this.remove();
+                    });
+                }
+            }
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && activeImage) {
+                    closeDetailOverlay();
+                }
+            });
+
+            function measureLoopWidth(row) {
+                var cardsPerLoop = row.cards.length / sliderData.settings.repeatCount;
+                return cardsPerLoop * row.stepSize;
+            }
+
+            var scrollReady = false;
+            var initScrollFrame = 0;
+
+            function scheduleInitScroll() {
+                if (initScrollFrame) return;
+                initScrollFrame = requestAnimationFrame(function () {
+                    initScrollFrame = 0;
+                    initScroll();
+                });
+            }
+
+            function initScroll() {
+                updateStageMetrics();
+
+                rows.forEach(function (r) {
+                    var prevLoop = r.loopWidth;
+                    var w = measureLoopWidth(r);
+                    if (!w) return;
+
+                    if (!scrollReady) {
+                        r.loopWidth = w;
+                        if (r.config.initialOffset) {
+                            r.scrollX = w * r.config.initialOffset;
+                            r.renderedScrollX = r.scrollX;
+                        }
+                        r.springVelocity = 0;
+                    } else if (prevLoop > 0 && prevLoop !== w) {
+                        var phase = wrapToLoop(r.scrollX, prevLoop);
+                        var correction = phase - wrapToLoop(r.scrollX, w);
+                        r.scrollX += correction;
+                        r.renderedScrollX += correction;
+                        r.loopWidth = w;
+                    } else {
+                        r.loopWidth = w;
+                    }
+
+                    r.viewportWidth = stage.clientWidth || window.innerWidth || 1;
+                    r.autoVelocity = (w / r.config.durationSec) * r.config.direction;
+                    applyTrackX(r);
+                    measureRowTrackOrigin(r);
+                });
+                scrollReady = true;
+            }
+
+            function applyTrackX(r) {
+                var x = getDisplayScroll(r);
+                r.track.style.transform = 'translate3d(' + x + 'px,0,0)';
+            }
+
+            /* per-row drag */
+            function bindRowDrag(r) {
+                var dragConfig = sliderData.settings.drag;
+
+                function onDown(e) {
+                    if (e.button !== undefined && e.button !== 0) return;
+                    r.dragging = true;
+                    r.dragStartX = e.clientX;
+                    r.dragStartScroll = r.scrollX;
+                    r.dragStartCard = e.target.closest ? e.target.closest('.card') : null;
+                    r.lastDragX = e.clientX;
+                    r.lastDragTime = performance.now();
+                    r.momentumVelocity = 0;
+                    r.clip.classList.add('is-dragging');
+                    r.clip.setPointerCapture(e.pointerId);
+                    e.preventDefault();
+                }
+
+                function onMove(e) {
+                    var now, dt, dx, nextVelocity;
+
+                    if (!r.dragging) return;
+                    now = performance.now();
+                    dt = Math.max((now - r.lastDragTime) / 1000, 0.001);
+                    dx = e.clientX - r.lastDragX;
+                    nextVelocity = dx / dt;
+
+                    r.scrollX = r.dragStartScroll + (e.clientX - r.dragStartX);
+                    r.momentumVelocity += (nextVelocity - r.momentumVelocity) * dragConfig.velocitySmoothing;
+                    r.momentumVelocity = clamp(
+                        r.momentumVelocity,
+                        -dragConfig.maxMomentumVelocity,
+                        dragConfig.maxMomentumVelocity
+                    );
+                    r.lastDragX = e.clientX;
+                    r.lastDragTime = now;
+                    e.preventDefault();
+                }
+
+                function onUp(e) {
+                    var totalDrag;
+                    var selectedImage;
+
+                    if (!r.dragging) return;
+                    totalDrag = Math.abs(e.clientX - r.dragStartX);
+                    r.dragging = false;
+                    r.clip.classList.remove('is-dragging');
+                    if (Math.abs(r.momentumVelocity) < dragConfig.minMomentumVelocity) {
+                        r.momentumVelocity = 0;
+                    }
+                    try { r.clip.releasePointerCapture(e.pointerId); } catch (err) { }
+
+                    if (r.dragStartCard && totalDrag <= dragConfig.clickMaxDistance) {
+                        selectedImage = r.dragStartCard.__imageData;
+                        window.setTimeout(function () {
+                            openDetailOverlay(selectedImage);
+                        }, 0);
+                    }
+
+                    r.dragStartCard = null;
+                }
+
+                r.clip.addEventListener('pointerdown', onDown);
+                r.clip.addEventListener('pointermove', onMove);
+                r.clip.addEventListener('pointerup', onUp);
+                r.clip.addEventListener('pointercancel', onUp);
+            }
+
+            rows.forEach(bindRowDrag);
+
+            var lastTime = 0;
+
+            function updateRenderedScroll(r, dt) {
+                var dragConfig = sliderData.settings.drag;
+                var diff = getShortestLoopDelta(r, r.renderedScrollX, r.scrollX);
+                var springStrength = r.dragging ? dragConfig.dragFollowStrength : dragConfig.springStrength;
+
+                r.springVelocity += diff * springStrength * dt;
+                r.springVelocity *= Math.pow(dragConfig.springDamping, dt * 60);
+                r.renderedScrollX += r.springVelocity * dt;
+
+                if (Math.abs(diff) < dragConfig.settleEpsilon && Math.abs(r.springVelocity) < dragConfig.settleEpsilon) {
+                    r.renderedScrollX = r.scrollX;
+                    r.springVelocity = 0;
+                }
+
+                applyTrackX(r);
+            }
+
+            function getShortestLoopDelta(r, fromX, toX) {
+                var w = r.loopWidth;
+                var delta;
+
+                if (w <= 0) return toX - fromX;
+                delta = toX - fromX;
+                return delta - w * Math.round(delta / w);
+            }
+
+            function tick(time) {
+                var dt = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
+                lastTime = time;
+
+                rows.forEach(function (r) {
+                    if (!r.dragging) {
+                        r.scrollX += (r.autoVelocity + r.momentumVelocity) * dt;
+                        r.momentumVelocity *= Math.pow(sliderData.settings.drag.momentumFriction, dt * 60);
+                        if (Math.abs(r.momentumVelocity) < sliderData.settings.drag.minMomentumVelocity) {
+                            r.momentumVelocity = 0;
+                        }
+                    }
+
+                    updateRenderedScroll(r, dt);
+                    normalizeScrollState(r);
+                });
+
+                rows.forEach(function (r) {
+                    layoutRow(r.config, r);
+                });
+
+                requestAnimationFrame(tick);
+            }
+
+            initScroll();
+            window.addEventListener('load', scheduleInitScroll);
+
+            rows.forEach(function (r) {
+                r.track.querySelectorAll('img').forEach(function (img) {
+                    img.addEventListener('load', scheduleInitScroll);
+                });
+            });
+
+            if (typeof ResizeObserver !== 'undefined') {
+                var ro = new ResizeObserver(scheduleInitScroll);
+                ro.observe(stage);
+            }
+
+            requestAnimationFrame(tick);
+        })();
+    </script>
+
+</body>
+
+</html>
